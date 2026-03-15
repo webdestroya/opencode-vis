@@ -101,6 +101,9 @@
         :disabled="false"
         placeholder="Send a message..."
         @keydown="handleKeydown"
+        @keyup="updateCursorPosition"
+        @click="updateCursorPosition"
+        @input="updateCursorPosition"
         @paste="handlePaste"
         @drop="handleDrop"
         @dragover.prevent
@@ -159,6 +162,35 @@
                   <div v-if="command.description" class="command-desc">
                     {{ command.description }}
                   </div>
+                </div>
+              </DropdownItem>
+            </div>
+          </template>
+        </Dropdown>
+      </div>
+      <div class="file-dropdown-wrapper">
+        <Dropdown
+          ref="fileDropdownRef"
+          :open="filePopupOpen"
+          :auto-close="false"
+          :auto-focus="false"
+          :auto-highlight="true"
+          popup-class="input-dropdown-popup file-popup"
+          @select="handleFileSelect"
+        >
+          <template #trigger><span /></template>
+          <template #default>
+            <div class="dropdown-list">
+              <DropdownItem
+                v-for="filePath in fileMatches"
+                :key="filePath"
+                :value="filePath"
+              >
+                <div class="file-dropdown-item" :class="{ 'is-directory': isDirectoryEntry(filePath) }">
+                  <span class="file-basename">{{ fileBasename(filePath) }}</span>
+                  <span v-if="fileDirectory(filePath)" class="file-directory">{{
+                    fileDirectory(filePath)
+                  }}</span>
                 </div>
               </DropdownItem>
             </div>
@@ -370,6 +402,7 @@ import DropdownSearch from './Dropdown/Search.vue';
 import { useMessages } from '../composables/useMessages';
 import { useFavoriteMessages } from '../composables/useFavoriteMessages';
 import { useSettings } from '../composables/useSettings';
+import { useFileTree } from '../composables/useFileTree';
 type ModelOption = {
   id: string;
   modelID: string;
@@ -436,7 +469,7 @@ const modelDropdownRef = ref<HTMLElement | null>(null);
 const modelSearchQuery = ref('');
 const acceptMime = 'image/png,image/jpeg,image/gif,image/webp';
 
-const { enterToSend, suppressAutoWindows } = useSettings();
+const { enterToSend, suppressAutoWindows, showDirectoriesInMention } = useSettings();
 
 // --- Input history navigation ---
 const { roots: messageRoots, getTextContent } = useMessages();
@@ -452,6 +485,7 @@ type DropdownRef = {
 const historyDropdownRef = ref<DropdownRef | null>(null);
 const favoritesDropdownRef = ref<DropdownRef | null>(null);
 const commandDropdownRef = ref<DropdownRef | null>(null);
+const fileDropdownRef = ref<DropdownRef | null>(null);
 
 type HistoryEntry = {
   text: string;
@@ -668,6 +702,191 @@ function hasMatchingCommand(name: string) {
   );
 }
 
+// --- @ file autocomplete ---
+const { files: projectFiles } = useFileTree();
+
+// Track cursor position reactively via input/keyup/click events on the textarea.
+// We use a ref that is updated on every relevant event rather than reading
+// selectionStart inside a computed, because computed cannot observe DOM state.
+const cursorPosition = ref(0);
+
+function updateCursorPosition() {
+  cursorPosition.value = textareaRef.value?.selectionStart ?? 0;
+}
+
+// Track which `@` positions have already been used to select a file.
+// This prevents the popup from re-triggering when the cursor lands inside
+// or near a completed `@path/to/file.ts` reference.
+const completedAtPositions = ref(new Set<number>());
+
+/**
+ * Find the `@` trigger index at the current cursor position, or -1 if none.
+ * The `@` must be at a word boundary (start of string, or preceded by whitespace).
+ */
+function findAtTriggerIndex(value: string, cursor: number): number {
+  if (cursor === 0) return -1;
+  for (let i = cursor - 1; i >= 0; i--) {
+    const ch = value[i];
+    if (ch === ' ' || ch === '\n' || ch === '\r' || ch === '\t') return -1;
+    if (ch === '@') {
+      if (i === 0 || /\s/.test(value[i - 1]!)) return i;
+      return -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Extract the @-query at the current cursor position.
+ * Returns `null` when there is no active trigger (no `@` near cursor, or the
+ * `@` was already used to complete a file). Returns `''` when the cursor is
+ * right after a bare `@`. Returns the partial query otherwise.
+ */
+const fileQuery = computed<string | null>(() => {
+  const value = messageValue.value;
+  const cursor = cursorPosition.value;
+  const atIndex = findAtTriggerIndex(value, cursor);
+  if (atIndex < 0) return null;
+  if (completedAtPositions.value.has(atIndex)) return null;
+  return value.slice(atIndex + 1, cursor);
+});
+
+const fileMatches = computed(() => {
+  const query = fileQuery.value;
+  if (query === null) return [];
+  const queryLower = query.toLowerCase();
+  const allFiles = projectFiles.value;
+  if (allFiles.length === 0) return [];
+
+  // Build the searchable list: files, plus optionally directories
+  let candidates: string[];
+  if (showDirectoriesInMention.value) {
+    const dirSet = new Set<string>();
+    for (const filePath of allFiles) {
+      let slash = filePath.indexOf('/');
+      while (slash !== -1) {
+        dirSet.add(filePath.slice(0, slash) + '/');
+        slash = filePath.indexOf('/', slash + 1);
+      }
+    }
+    candidates = [...allFiles, ...Array.from(dirSet).sort()];
+  } else {
+    candidates = allFiles;
+  }
+
+  // When query is empty (just typed `@`), show first 10 candidates
+  if (!queryLower) return candidates.slice(0, 10);
+
+  // Score and filter by substring match
+  type ScoredEntry = { path: string; score: number };
+  const results: ScoredEntry[] = [];
+
+  for (const entry of candidates) {
+    const entryLower = entry.toLowerCase();
+    // For directories, the "basename" is the last segment (before trailing /)
+    const isDir = entry.endsWith('/');
+    const trimmed = isDir ? entry.slice(0, -1) : entry;
+    const basename = trimmed.slice(trimmed.lastIndexOf('/') + 1).toLowerCase();
+
+    if (basename === queryLower) {
+      results.push({ path: entry, score: 3 });
+    } else if (basename.startsWith(queryLower)) {
+      results.push({ path: entry, score: 2 });
+    } else if (entryLower.includes(queryLower)) {
+      results.push({ path: entry, score: 1 });
+    }
+  }
+
+  results.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+  return results.slice(0, 10).map((r) => r.path);
+});
+
+const filePopupDismissed = ref(false);
+
+const filePopupOpen = computed(
+  () => !filePopupDismissed.value && fileMatches.value.length > 0,
+);
+
+// Reset dismissed state only when a genuinely new `@` trigger appears
+// (i.e., fileQuery transitions from null to non-null).
+watch(fileQuery, (newVal, oldVal) => {
+  if (oldVal === null && newVal !== null) {
+    filePopupDismissed.value = false;
+  }
+});
+
+// Maintain completedAtPositions when the text changes.
+// If the character at a tracked position is no longer `@`, remove it.
+// This lets the user delete a completed reference and re-trigger.
+watch(
+  () => messageValue.value,
+  (value) => {
+    const positions = completedAtPositions.value;
+    if (positions.size === 0) return;
+    for (const pos of positions) {
+      if (pos >= value.length || value[pos] !== '@') {
+        positions.delete(pos);
+      }
+    }
+  },
+);
+
+function handleFileSelect(path: unknown) {
+  if (typeof path !== 'string') return;
+  applyFileSelection(path);
+}
+
+function applyFileSelection(selectedPath: string) {
+  const value = messageValue.value;
+  const cursor = cursorPosition.value;
+  const atIndex = findAtTriggerIndex(value, cursor);
+  if (atIndex < 0) return;
+
+  // Replace @query with @path + trailing space
+  const before = value.slice(0, atIndex);
+  const after = value.slice(cursor);
+  const insertion = `@${selectedPath} `;
+  messageValue.value = before + insertion + after;
+
+  // Record this `@` position as completed so the popup won't re-trigger
+  const completedPos = before.length;
+  completedAtPositions.value.add(completedPos);
+
+  // Immediately dismiss the popup
+  filePopupDismissed.value = true;
+
+  // Move cursor to just after the inserted text
+  const newCursor = before.length + insertion.length;
+  nextTick(() => {
+    const ta = textareaRef.value;
+    if (ta) {
+      ta.focus();
+      ta.selectionStart = newCursor;
+      ta.selectionEnd = newCursor;
+      cursorPosition.value = newCursor;
+    }
+  });
+}
+
+function isDirectoryEntry(entry: string) {
+  return entry.endsWith('/');
+}
+
+function fileBasename(filePath: string) {
+  const isDir = filePath.endsWith('/');
+  const trimmed = isDir ? filePath.slice(0, -1) : filePath;
+  const lastSlash = trimmed.lastIndexOf('/');
+  const name = lastSlash < 0 ? trimmed : trimmed.slice(lastSlash + 1);
+  return isDir ? name + '/' : name;
+}
+
+function fileDirectory(filePath: string) {
+  const isDir = filePath.endsWith('/');
+  const trimmed = isDir ? filePath.slice(0, -1) : filePath;
+  const lastSlash = trimmed.lastIndexOf('/');
+  return lastSlash < 0 ? '' : trimmed.slice(0, lastSlash);
+}
+
 function nextCyclicIndex(current: string | undefined, options: Array<string | undefined>) {
   if (options.length === 0) return -1;
   const index = options.indexOf(current);
@@ -728,6 +947,50 @@ function handleModelDropdownOpenChange(open: boolean) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  // Update cursor position for @-mention tracking
+  nextTick(updateCursorPosition);
+
+  // --- @ file autocomplete keyboard handling ---
+  if (filePopupOpen.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      filePopupDismissed.value = true;
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      fileDropdownRef.value?.moveHighlight('down');
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      fileDropdownRef.value?.moveHighlight('up');
+      return;
+    }
+    if (
+      event.key === 'Tab' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      fileDropdownRef.value?.selectHighlighted();
+      return;
+    }
+    if (
+      event.key === 'Enter' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      fileDropdownRef.value?.selectHighlighted();
+      return;
+    }
+  }
+
   if (commandPopupOpen.value) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -1398,6 +1661,60 @@ const inputMessageStyle = computed(() => {
   font-size: 10px;
   color: #94a3b8;
   line-height: 1.2;
+}
+
+.file-dropdown-wrapper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.file-dropdown-wrapper :deep(.ui-dropdown-menu) {
+  pointer-events: auto;
+}
+
+:deep(.file-popup) {
+  /* Open upward instead of downward */
+  top: auto;
+  bottom: anchor(top);
+  margin-top: 0;
+  margin-bottom: 8px;
+  max-height: 300px;
+}
+
+:deep(.file-popup) .ui-dropdown-item[aria-selected='true'] {
+  background: rgba(59, 130, 246, 0.2);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+}
+
+.file-dropdown-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.file-basename {
+  font-size: 12px;
+  color: #e2e8f0;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.file-directory {
+  font-size: 10px;
+  color: #64748b;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.file-dropdown-item.is-directory .file-basename {
+  color: #94a3b8;
 }
 
 .history-dropdown-wrapper {

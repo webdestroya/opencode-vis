@@ -26,6 +26,18 @@
             <span class="toggle-track" />
           </label>
         </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Show directories in @ autocomplete</div>
+            <div class="setting-description">
+              Include directory paths alongside files in @ mention suggestions.
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input v-model="showDirectoriesInMention" type="checkbox" class="toggle-input" />
+            <span class="toggle-track" />
+          </label>
+        </div>
       </div>
     </div>
   </dialog>
@@ -45,7 +57,7 @@ defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
-const { enterToSend } = useSettings();
+const { enterToSend, showDirectoriesInMention } = useSettings();
 
 watch(
   () => props.open,
