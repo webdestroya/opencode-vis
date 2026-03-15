@@ -3807,29 +3807,29 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     return;
   }
 
-  // Alt-Left/Right: switch session within the same project
-  if (
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-  ) {
-    event.preventDefault();
-    switchSessionByDirection(event.key === 'ArrowLeft' ? 1 : -1);
-    return;
-  }
+  // // Alt-Left/Right: switch session within the same project
+  // if (
+  //   event.altKey &&
+  //   !event.ctrlKey &&
+  //   !event.metaKey &&
+  //   (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+  // ) {
+  //   event.preventDefault();
+  //   switchSessionByDirection(event.key === 'ArrowLeft' ? 1 : -1);
+  //   return;
+  // }
 
-  // Alt-Up/Down: switch to a different project
-  if (
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    (event.key === 'ArrowUp' || event.key === 'ArrowDown')
-  ) {
-    event.preventDefault();
-    switchProjectByDirection(event.key === 'ArrowUp' ? -1 : 1);
-    return;
-  }
+  // // Alt-Up/Down: switch to a different project
+  // if (
+  //   event.altKey &&
+  //   !event.ctrlKey &&
+  //   !event.metaKey &&
+  //   (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+  // ) {
+  //   event.preventDefault();
+  //   switchProjectByDirection(event.key === 'ArrowUp' ? -1 : 1);
+  //   return;
+  // }
 
   if (event.key !== 'Escape') return;
 
