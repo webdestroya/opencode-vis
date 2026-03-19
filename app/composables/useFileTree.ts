@@ -116,13 +116,51 @@ const branchListLoading = ref(false);
 const fileTreeStrategy = ref<FileTreeStrategy>('filesystem');
 
 let fileCacheBuildId = 0;
-const DIRECTORY_RELOAD_DEBOUNCE_MS = 120;
-const GIT_STATUS_RELOAD_DEBOUNCE_MS = 120;
+const DIRECTORY_RELOAD_DEBOUNCE_MS = 500;
+const GIT_STATUS_RELOAD_DEBOUNCE_MS = 500;
 const scheduledDirectoryReloads = new Map<string, ReturnType<typeof setTimeout>>();
 let scheduledGitStatusReload: ReturnType<typeof setTimeout> | null = null;
 let gitStatusGeneration = 0;
 let branchListGeneration = 0;
 let gitFileListGeneration = 0;
+
+// In-flight guards to prevent concurrent duplicate operations
+let gitFileSnapshotInFlight = false;
+let gitStatusInFlight = false;
+let branchListInFlight = false;
+const singleDirectoryInFlight = new Set<string>();
+
+// Cooldown to prevent rapid sequential calls to expensive PTY operations
+let lastGitFileSnapshotTime = 0;
+const GIT_FILE_SNAPSHOT_COOLDOWN_MS = 2000;
+
+// Suppress file-watcher events until startup operations finish
+let initialLoadComplete = false;
+
+// Global throttle for file-watcher events to prevent per-directory fan-out
+let feedThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingFeedPaths = new Set<string>();
+let pendingFeedHasGitStatusChange = false;
+const FEED_THROTTLE_MS = 2000;
+const FEED_MAX_INDIVIDUAL_DIRS = 10;
+
+// Root directories whose file-watcher events should be ignored entirely.
+// Changes inside these paths never represent meaningful working-tree edits
+// and can cause feedback loops (e.g., git commands create/delete .git/index.lock).
+const FEED_IGNORED_ROOT_DIRS = new Set([
+  '.git',
+  'node_modules',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.cache',
+  '.parcel-cache',
+  'dist',
+  '.output',
+  '__pycache__',
+  '.pytest_cache',
+  '.vite',
+]);
 
 const BRANCH_LIST_FORMAT =
   '%(refname)\t%(refname:short)\t%(HEAD)\t%(worktreepath)\t%(objectname:short)\t%(subject)\t%(upstream:short)';
@@ -668,9 +706,16 @@ function parseGitFileList(output: string): string[] {
 }
 
 async function refreshGitFileSnapshot() {
+  if (gitFileSnapshotInFlight) return;
+  const now = Date.now();
+  if (now - lastGitFileSnapshotTime < GIT_FILE_SNAPSHOT_COOLDOWN_MS) return;
+  gitFileSnapshotInFlight = true;
   const { activeDirectory } = getOptions();
   const directory = activeDirectory.value.trim();
-  if (!directory) return;
+  if (!directory) {
+    gitFileSnapshotInFlight = false;
+    return;
+  }
 
   const generation = ++gitFileListGeneration;
   const { runOneShotPtyCommand } = usePtyOneshot();
@@ -711,6 +756,9 @@ async function refreshGitFileSnapshot() {
   } catch {
     if (generation !== gitFileListGeneration) return;
     if (activeDirectory.value.trim() !== directory) return;
+  } finally {
+    gitFileSnapshotInFlight = false;
+    lastGitFileSnapshotTime = Date.now();
   }
 }
 
@@ -728,10 +776,13 @@ function setGitStatus(next: GitStatus | null) {
 }
 
 async function refreshGitStatusOnly() {
+  if (gitStatusInFlight) return;
+  gitStatusInFlight = true;
   const { activeDirectory } = getOptions();
   const directory = activeDirectory.value.trim();
   if (!directory) {
     setGitStatus(null);
+    gitStatusInFlight = false;
     return;
   }
 
@@ -756,14 +807,13 @@ async function refreshGitStatusOnly() {
   } catch {
     if (generation !== gitStatusGeneration) return;
     setGitStatus(null);
+  } finally {
+    gitStatusInFlight = false;
   }
 }
 
 async function refreshGitStatus() {
   await refreshGitStatusOnly();
-  if (fileTreeStrategy.value === 'git') {
-    await refreshGitFileSnapshot();
-  }
 }
 
 function parseBranchEntries(output: string): BranchEntry[] {
@@ -837,10 +887,13 @@ function parseBranchEntries(output: string): BranchEntry[] {
 }
 
 async function refreshBranchEntries() {
+  if (branchListInFlight) return;
+  branchListInFlight = true;
   const { activeDirectory } = getOptions();
   const directory = activeDirectory.value.trim();
   if (!directory) {
     branchEntries.value = [];
+    branchListInFlight = false;
     return;
   }
 
@@ -866,6 +919,7 @@ async function refreshBranchEntries() {
     if (generation !== branchListGeneration) return;
     branchEntries.value = [];
   } finally {
+    branchListInFlight = false;
     if (generation === branchListGeneration) {
       branchListLoading.value = false;
     }
@@ -893,11 +947,32 @@ function selectTreeFile(path: string) {
 const expandedTreePaths = computed(() => Array.from(expandedTreePathSet.value));
 
 async function loadSingleDirectory(path: string) {
-  if (fileTreeStrategy.value === 'git') {
-    if (path === '.') {
-      await refreshGitFileSnapshot();
+  if (singleDirectoryInFlight.has(path)) return;
+  singleDirectoryInFlight.add(path);
+  try {
+    if (fileTreeStrategy.value === 'git') {
+      if (path === '.') {
+        await refreshGitFileSnapshot();
+        return;
+      }
+      const options = getOptions();
+      const directory = options.activeDirectory.value.trim();
+      if (!directory) return;
+      try {
+        const data = await opencodeApi.listFiles({ directory, path });
+        if (options.activeDirectory.value.trim() !== directory) return;
+        const list = Array.isArray(data) ? data : [];
+        const apiChildren = buildTreeNodes(list, directory, path);
+        const parent = findTreeNodeByPath(treeNodes.value, path);
+        const gitChildren = parent?.children ?? [];
+        const merged = mergeApiWithGitChildren(apiChildren, gitChildren);
+        treeNodes.value = updateTreeNodeChildren(treeNodes.value, path, merged);
+      } catch {
+        return;
+      }
       return;
     }
+
     const options = getOptions();
     const directory = options.activeDirectory.value.trim();
     if (!directory) return;
@@ -905,42 +980,28 @@ async function loadSingleDirectory(path: string) {
       const data = await opencodeApi.listFiles({ directory, path });
       if (options.activeDirectory.value.trim() !== directory) return;
       const list = Array.isArray(data) ? data : [];
-      const apiChildren = buildTreeNodes(list, directory, path);
+      const children = buildTreeNodes(list, directory, path);
+      if (path === '.') {
+        const mergedRootNodes = mergeTreeNodeChildren(treeNodes.value, children);
+        treeNodes.value = mergedRootNodes;
+        replaceDirectoryFilesInCache(path, mergedRootNodes);
+        return;
+      }
+
       const parent = findTreeNodeByPath(treeNodes.value, path);
-      const gitChildren = parent?.children ?? [];
-      const merged = mergeApiWithGitChildren(apiChildren, gitChildren);
-      treeNodes.value = updateTreeNodeChildren(treeNodes.value, path, merged);
-    } catch {
-      return;
+      const mergedChildren = mergeTreeNodeChildren(parent?.children ?? [], children);
+      treeNodes.value = updateTreeNodeChildren(treeNodes.value, path, mergedChildren);
+      replaceDirectoryFilesInCache(path, mergedChildren);
+    } catch (error) {
+      void error;
     }
-    return;
-  }
-
-  const options = getOptions();
-  const directory = options.activeDirectory.value.trim();
-  if (!directory) return;
-  try {
-    const data = await opencodeApi.listFiles({ directory, path });
-    if (options.activeDirectory.value.trim() !== directory) return;
-    const list = Array.isArray(data) ? data : [];
-    const children = buildTreeNodes(list, directory, path);
-    if (path === '.') {
-      const mergedRootNodes = mergeTreeNodeChildren(treeNodes.value, children);
-      treeNodes.value = mergedRootNodes;
-      replaceDirectoryFilesInCache(path, mergedRootNodes);
-      return;
-    }
-
-    const parent = findTreeNodeByPath(treeNodes.value, path);
-    const mergedChildren = mergeTreeNodeChildren(parent?.children ?? [], children);
-    treeNodes.value = updateTreeNodeChildren(treeNodes.value, path, mergedChildren);
-    replaceDirectoryFilesInCache(path, mergedChildren);
-  } catch (error) {
-    void error;
+  } finally {
+    singleDirectoryInFlight.delete(path);
   }
 }
 
 function feed(packet: FileWatcherUpdatedPacket) {
+  if (!initialLoadComplete) return;
   const options = getOptions();
   const directory = options.activeDirectory.value.trim();
   if (!directory) return;
@@ -950,6 +1011,14 @@ function feed(packet: FileWatcherUpdatedPacket) {
   const relativePath = toRelativePath(packet.file, directory);
   if (relativePath === '.') return;
 
+  // Ignore events inside internal/non-working-tree directories.
+  // These never represent meaningful project edits and can cause feedback
+  // loops (e.g., git commands create/delete .git/index.lock which triggers
+  // more git commands).
+  const firstSegment = relativePath.split('/')[0] ?? '';
+  if (FEED_IGNORED_ROOT_DIRS.has(firstSegment)) return;
+
+  // Handle unlink immediately for non-git (cheap, no network)
   if (fileTreeStrategy.value !== 'git' && packet.event === 'unlink') {
     const next = files.value.filter(
       (path) => path !== relativePath && !path.startsWith(`${relativePath}/`),
@@ -960,10 +1029,41 @@ function feed(packet: FileWatcherUpdatedPacket) {
     }
   }
 
+  // Accumulate changed directory paths into a global batch instead of
+  // scheduling per-directory debounce timers (which fan out into thousands
+  // of individual reload calls when the backend sends a burst of events).
+  // Only structural events (add/unlink/addDir/unlinkDir) require reloads.
+  // Content-only changes ('change') don't affect directory structure or git status
+  // of already-tracked files, so they are no-ops.
   if (packet.event !== 'change') {
-    scheduleDirectoryReload(parentDirectoryPath(relativePath));
+    pendingFeedPaths.add(parentDirectoryPath(relativePath));
+    pendingFeedHasGitStatusChange = true;
   }
-  scheduleGitStatusReload();
+
+  if (feedThrottleTimer) return; // batch already scheduled
+  feedThrottleTimer = setTimeout(() => {
+    feedThrottleTimer = null;
+    const paths = pendingFeedPaths;
+    const needsGitStatus = pendingFeedHasGitStatusChange;
+    pendingFeedPaths = new Set();
+    pendingFeedHasGitStatusChange = false;
+
+    // Nothing meaningful accumulated -- skip entirely
+    if (paths.size === 0 && !needsGitStatus) return;
+
+    // If many directories changed, do one full tree reload instead of
+    // N individual directory loads.
+    if (paths.size > FEED_MAX_INDIVIDUAL_DIRS) {
+      void reloadTree();
+    } else if (paths.size > 0) {
+      for (const p of paths) {
+        void loadSingleDirectory(p);
+      }
+    }
+    if (needsGitStatus) {
+      scheduleGitStatusReload();
+    }
+  }, FEED_THROTTLE_MS);
 }
 
 async function rebuildFileCache() {
@@ -1066,6 +1166,7 @@ function initializeFileTree(options: UseFileTreeOptions) {
     (directory) => {
       clearScheduledDirectoryReloads();
       clearScheduledGitStatusReload();
+      initialLoadComplete = false;
 
       treeNodes.value = [];
       expandedTreePathSet.value = new Set();
@@ -1080,11 +1181,16 @@ function initializeFileTree(options: UseFileTreeOptions) {
       const activePath = directory.trim();
       if (!activePath) {
         treeLoading.value = false;
+        initialLoadComplete = true;
         return;
       }
-      void reloadTree();
-      void refreshGitStatus();
-      void refreshBranchEntries();
+      Promise.all([
+        reloadTree(),
+        refreshGitStatus(),
+        refreshBranchEntries(),
+      ]).finally(() => {
+        initialLoadComplete = true;
+      });
     },
     { immediate: true },
   );

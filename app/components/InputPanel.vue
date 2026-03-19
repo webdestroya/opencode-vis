@@ -168,28 +168,32 @@
           </template>
         </Dropdown>
       </div>
-      <div class="file-dropdown-wrapper">
+      <div class="at-dropdown-wrapper">
         <Dropdown
-          ref="fileDropdownRef"
-          :open="filePopupOpen"
+          ref="atDropdownRef"
+          :open="atPopupOpen"
           :auto-close="false"
           :auto-focus="false"
           :auto-highlight="true"
-          popup-class="input-dropdown-popup file-popup"
-          @select="handleFileSelect"
+          popup-class="input-dropdown-popup at-popup"
+          @select="handleAtSelect"
         >
           <template #trigger><span /></template>
           <template #default>
             <div class="dropdown-list">
               <DropdownItem
-                v-for="filePath in fileMatches"
-                :key="filePath"
-                :value="filePath"
+                v-for="item in atMatches"
+                :key="item.kind === 'agent' ? `agent:${item.id}` : `file:${item.path}`"
+                :value="item"
               >
-                <div class="file-dropdown-item" :class="{ 'is-directory': isDirectoryEntry(filePath) }">
-                  <span class="file-basename">{{ fileBasename(filePath) }}</span>
-                  <span v-if="fileDirectory(filePath)" class="file-directory">{{
-                    fileDirectory(filePath)
+                <div v-if="item.kind === 'agent'" class="at-dropdown-item at-agent-item">
+                  <span class="at-agent-name" :style="item.color ? { color: item.color } : undefined">@{{ item.label }}</span>
+                  <span v-if="item.description" class="at-agent-description">{{ item.description }}</span>
+                </div>
+                <div v-else class="file-dropdown-item" :class="{ 'is-directory': isDirectoryEntry(item.path) }">
+                  <span class="file-basename">{{ fileBasename(item.path) }}</span>
+                  <span v-if="fileDirectory(item.path)" class="file-directory">{{
+                    fileDirectory(item.path)
                   }}</span>
                 </div>
               </DropdownItem>
@@ -415,6 +419,26 @@ type CommandOption = { name: string; description?: string; hints?: string[] };
 type AgentOption = { id: string; label: string; description?: string; color?: string };
 type ThinkingChoice = { key: string; value: string | undefined; label: string };
 
+type AtMatchItem =
+  | { kind: 'agent'; id: string; name: string; label: string; description?: string; color?: string }
+  | { kind: 'file'; path: string };
+
+type TrackedFilePart = {
+  type: 'file';
+  mime: string;
+  filename: string;
+  url: string;
+  source: { type: 'file'; text: { start: number; end: number; value: string }; path: string };
+};
+
+type TrackedAgentPart = {
+  type: 'agent';
+  name: string;
+  source: { start: number; end: number; value: string };
+};
+
+type TrackedPart = TrackedFilePart | TrackedAgentPart;
+
 const props = defineProps<{
   messageInput: string;
   canSend: boolean;
@@ -434,6 +458,8 @@ const props = defineProps<{
   attachments: Array<{ id: string; filename: string; mime: string; dataUrl: string }>;
   agentColor?: string;
   resolveAgentColor?: (agent?: string) => string;
+  mentionableAgents: AgentOption[];
+  directory: string;
   disabled?: boolean;
 }>();
 
@@ -485,7 +511,7 @@ type DropdownRef = {
 const historyDropdownRef = ref<DropdownRef | null>(null);
 const favoritesDropdownRef = ref<DropdownRef | null>(null);
 const commandDropdownRef = ref<DropdownRef | null>(null);
-const fileDropdownRef = ref<DropdownRef | null>(null);
+const atDropdownRef = ref<DropdownRef | null>(null);
 
 type HistoryEntry = {
   text: string;
@@ -702,7 +728,7 @@ function hasMatchingCommand(name: string) {
   );
 }
 
-// --- @ file autocomplete ---
+// --- @ autocomplete (files + agents) ---
 const { files: projectFiles } = useFileTree();
 
 // Track cursor position reactively via input/keyup/click events on the textarea.
@@ -714,10 +740,14 @@ function updateCursorPosition() {
   cursorPosition.value = textareaRef.value?.selectionStart ?? 0;
 }
 
-// Track which `@` positions have already been used to select a file.
+// Track which `@` positions have already been used to select a completion.
 // This prevents the popup from re-triggering when the cursor lands inside
-// or near a completed `@path/to/file.ts` reference.
+// or near a completed `@path/to/file.ts` or `@agentname` reference.
 const completedAtPositions = ref(new Set<number>());
+
+// Tracked @-completion parts. Each entry stores the structured part data
+// with source position info, so we can include it in the message on send.
+const trackedParts = ref<TrackedPart[]>([]);
 
 /**
  * Find the `@` trigger index at the current cursor position, or -1 if none.
@@ -739,10 +769,10 @@ function findAtTriggerIndex(value: string, cursor: number): number {
 /**
  * Extract the @-query at the current cursor position.
  * Returns `null` when there is no active trigger (no `@` near cursor, or the
- * `@` was already used to complete a file). Returns `''` when the cursor is
+ * `@` was already used to complete a selection). Returns `''` when the cursor is
  * right after a bare `@`. Returns the partial query otherwise.
  */
-const fileQuery = computed<string | null>(() => {
+const atQuery = computed<string | null>(() => {
   const value = messageValue.value;
   const cursor = cursorPosition.value;
   const atIndex = findAtTriggerIndex(value, cursor);
@@ -751,16 +781,50 @@ const fileQuery = computed<string | null>(() => {
   return value.slice(atIndex + 1, cursor);
 });
 
-const fileMatches = computed(() => {
-  const query = fileQuery.value;
+const atMatches = computed<AtMatchItem[]>(() => {
+  const query = atQuery.value;
   if (query === null) return [];
   const queryLower = query.toLowerCase();
+
+  // 1. Agent matches (non-primary, non-hidden agents)
+  const agentResults: { item: AtMatchItem & { kind: 'agent' }; score: number }[] = [];
+  for (const agent of props.mentionableAgents) {
+    const nameLower = agent.id.toLowerCase();
+    const labelLower = agent.label.toLowerCase();
+    const descLower = (agent.description ?? '').toLowerCase();
+
+    let score = 0;
+    if (!queryLower) {
+      score = 1; // show all agents when query is empty
+    } else if (nameLower === queryLower || labelLower === queryLower) {
+      score = 3;
+    } else if (nameLower.startsWith(queryLower) || labelLower.startsWith(queryLower)) {
+      score = 2;
+    } else if (nameLower.includes(queryLower) || labelLower.includes(queryLower) || descLower.includes(queryLower)) {
+      score = 1;
+    }
+    if (score > 0) {
+      agentResults.push({
+        item: {
+          kind: 'agent',
+          id: agent.id,
+          name: agent.id,
+          label: agent.label,
+          description: agent.description,
+          color: agent.color,
+        },
+        score,
+      });
+    }
+  }
+  agentResults.sort((a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label));
+
+  // 2. File matches
   const allFiles = projectFiles.value;
-  if (allFiles.length === 0) return [];
 
   // Build the searchable list: files, plus optionally directories
   let candidates: string[];
-  if (showDirectoriesInMention.value) {
+  if (allFiles.length > 0 && showDirectoriesInMention.value) {
     const dirSet = new Set<string>();
     for (const filePath of allFiles) {
       let slash = filePath.indexOf('/');
@@ -774,66 +838,136 @@ const fileMatches = computed(() => {
     candidates = allFiles;
   }
 
-  // When query is empty (just typed `@`), show first 10 candidates
-  if (!queryLower) return candidates.slice(0, 10);
+  let fileResults: AtMatchItem[];
+  if (!queryLower) {
+    // When query is empty (just typed `@`), show first 10 file candidates
+    fileResults = candidates.slice(0, 10).map((p) => ({ kind: 'file' as const, path: p }));
+  } else {
+    // Score and filter by substring match
+    type ScoredEntry = { path: string; score: number };
+    const scored: ScoredEntry[] = [];
 
-  // Score and filter by substring match
-  type ScoredEntry = { path: string; score: number };
-  const results: ScoredEntry[] = [];
+    for (const entry of candidates) {
+      const entryLower = entry.toLowerCase();
+      const isDir = entry.endsWith('/');
+      const trimmed = isDir ? entry.slice(0, -1) : entry;
+      const basename = trimmed.slice(trimmed.lastIndexOf('/') + 1).toLowerCase();
 
-  for (const entry of candidates) {
-    const entryLower = entry.toLowerCase();
-    // For directories, the "basename" is the last segment (before trailing /)
-    const isDir = entry.endsWith('/');
-    const trimmed = isDir ? entry.slice(0, -1) : entry;
-    const basename = trimmed.slice(trimmed.lastIndexOf('/') + 1).toLowerCase();
-
-    if (basename === queryLower) {
-      results.push({ path: entry, score: 3 });
-    } else if (basename.startsWith(queryLower)) {
-      results.push({ path: entry, score: 2 });
-    } else if (entryLower.includes(queryLower)) {
-      results.push({ path: entry, score: 1 });
+      if (basename === queryLower) {
+        scored.push({ path: entry, score: 3 });
+      } else if (basename.startsWith(queryLower)) {
+        scored.push({ path: entry, score: 2 });
+      } else if (entryLower.includes(queryLower)) {
+        scored.push({ path: entry, score: 1 });
+      }
     }
+
+    scored.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+    fileResults = scored.slice(0, 10).map((r) => ({ kind: 'file' as const, path: r.path }));
   }
 
-  results.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
-  return results.slice(0, 10).map((r) => r.path);
+  // 3. Combine: agents first, then files
+  return [
+    ...agentResults.slice(0, 5).map((r) => r.item),
+    ...fileResults,
+  ];
 });
 
-const filePopupDismissed = ref(false);
+const atPopupDismissed = ref(false);
 
-const filePopupOpen = computed(
-  () => !filePopupDismissed.value && fileMatches.value.length > 0,
+const atPopupOpen = computed(
+  () => !atPopupDismissed.value && atMatches.value.length > 0,
 );
 
 // Reset dismissed state only when a genuinely new `@` trigger appears
-// (i.e., fileQuery transitions from null to non-null).
-watch(fileQuery, (newVal, oldVal) => {
+// (i.e., atQuery transitions from null to non-null).
+watch(atQuery, (newVal, oldVal) => {
   if (oldVal === null && newVal !== null) {
-    filePopupDismissed.value = false;
+    atPopupDismissed.value = false;
   }
 });
 
-// Maintain completedAtPositions when the text changes.
-// If the character at a tracked position is no longer `@`, remove it.
-// This lets the user delete a completed reference and re-trigger.
+// Maintain completedAtPositions and trackedParts when the text changes.
+// Shift positions when text is inserted/deleted before a tracked token.
 watch(
   () => messageValue.value,
-  (value) => {
+  (newValue, oldValue) => {
+    if (oldValue === undefined) return;
     const positions = completedAtPositions.value;
-    if (positions.size === 0) return;
+
+    // If nothing to maintain, just do a quick validity check
+    if (positions.size === 0 && trackedParts.value.length === 0) return;
+
+    const delta = newValue.length - oldValue.length;
+
+    // Find the edit point: the first character that differs
+    const minLen = Math.min(oldValue.length, newValue.length);
+    let editStart = 0;
+    while (editStart < minLen && oldValue[editStart] === newValue[editStart]) {
+      editStart++;
+    }
+
+    if (delta === 0 && editStart === minLen) return; // no actual change
+
+    // Shift completedAtPositions
+    const newPositions = new Set<number>();
     for (const pos of positions) {
-      if (pos >= value.length || value[pos] !== '@') {
-        positions.delete(pos);
+      if (editStart > pos) {
+        // Edit is after this position -- keep as-is
+        if (pos < newValue.length && newValue[pos] === '@') {
+          newPositions.add(pos);
+        }
+      } else {
+        // Edit is at or before this position -- shift by delta
+        const shifted = pos + delta;
+        if (shifted >= 0 && shifted < newValue.length && newValue[shifted] === '@') {
+          newPositions.add(shifted);
+        }
       }
     }
+    completedAtPositions.value = newPositions;
+
+    // Shift tracked parts
+    const surviving: TrackedPart[] = [];
+    for (const tp of trackedParts.value) {
+      const start = tp.type === 'file' ? tp.source.text.start : tp.source.start;
+      const end = tp.type === 'file' ? tp.source.text.end : tp.source.end;
+      const value = tp.type === 'file' ? tp.source.text.value : tp.source.value;
+
+      if (editStart >= end) {
+        // Edit is entirely after this part -- no shift needed
+        surviving.push(tp);
+      } else if (editStart <= start) {
+        // Edit is entirely before this part -- shift by delta
+        const newStart = start + delta;
+        const newEnd = end + delta;
+        // Validate the shifted token still matches
+        if (newStart >= 0 && newEnd <= newValue.length && newValue.slice(newStart, newEnd) === value) {
+          if (tp.type === 'file') {
+            tp.source.text.start = newStart;
+            tp.source.text.end = newEnd;
+          } else {
+            tp.source.start = newStart;
+            tp.source.end = newEnd;
+          }
+          surviving.push(tp);
+        }
+        // else: token was corrupted by the edit, drop it
+      }
+      // else: edit is inside the token range -- the token was edited, drop it
+    }
+    trackedParts.value = surviving;
   },
 );
 
-function handleFileSelect(path: unknown) {
-  if (typeof path !== 'string') return;
-  applyFileSelection(path);
+function handleAtSelect(item: unknown) {
+  if (!item || typeof item !== 'object') return;
+  const match = item as AtMatchItem;
+  if (match.kind === 'agent') {
+    applyAgentSelection(match);
+  } else {
+    applyFileSelection(match.path);
+  }
 }
 
 function applyFileSelection(selectedPath: string) {
@@ -852,8 +986,29 @@ function applyFileSelection(selectedPath: string) {
   const completedPos = before.length;
   completedAtPositions.value.add(completedPos);
 
+  // Track the file part
+  const virtualText = `@${selectedPath}`;
+  const baseDir = props.directory.replace(/\/+$/, '');
+  const url = `file://${baseDir}/${selectedPath}`;
+
+  trackedParts.value.push({
+    type: 'file',
+    mime: 'text/plain',
+    filename: selectedPath,
+    url,
+    source: {
+      type: 'file',
+      text: {
+        start: completedPos,
+        end: completedPos + virtualText.length,
+        value: virtualText,
+      },
+      path: selectedPath,
+    },
+  });
+
   // Immediately dismiss the popup
-  filePopupDismissed.value = true;
+  atPopupDismissed.value = true;
 
   // Move cursor to just after the inserted text
   const newCursor = before.length + insertion.length;
@@ -866,6 +1021,50 @@ function applyFileSelection(selectedPath: string) {
       cursorPosition.value = newCursor;
     }
   });
+}
+
+function applyAgentSelection(agent: AtMatchItem & { kind: 'agent' }) {
+  const value = messageValue.value;
+  const cursor = cursorPosition.value;
+  const atIndex = findAtTriggerIndex(value, cursor);
+  if (atIndex < 0) return;
+
+  const before = value.slice(0, atIndex);
+  const after = value.slice(cursor);
+  const insertion = `@${agent.name} `;
+  messageValue.value = before + insertion + after;
+
+  const completedPos = before.length;
+  completedAtPositions.value.add(completedPos);
+
+  const virtualText = `@${agent.name}`;
+  trackedParts.value.push({
+    type: 'agent',
+    name: agent.name,
+    source: {
+      start: completedPos,
+      end: completedPos + virtualText.length,
+      value: virtualText,
+    },
+  });
+
+  atPopupDismissed.value = true;
+
+  const newCursor = before.length + insertion.length;
+  nextTick(() => {
+    const ta = textareaRef.value;
+    if (ta) {
+      ta.focus();
+      ta.selectionStart = newCursor;
+      ta.selectionEnd = newCursor;
+      cursorPosition.value = newCursor;
+    }
+  });
+}
+
+function clearTrackedParts() {
+  trackedParts.value = [];
+  completedAtPositions.value.clear();
 }
 
 function isDirectoryEntry(entry: string) {
@@ -950,21 +1149,21 @@ function handleKeydown(event: KeyboardEvent) {
   // Update cursor position for @-mention tracking
   nextTick(updateCursorPosition);
 
-  // --- @ file autocomplete keyboard handling ---
-  if (filePopupOpen.value) {
+  // --- @ autocomplete keyboard handling ---
+  if (atPopupOpen.value) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      filePopupDismissed.value = true;
+      atPopupDismissed.value = true;
       return;
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      fileDropdownRef.value?.moveHighlight('down');
+      atDropdownRef.value?.moveHighlight('down');
       return;
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      fileDropdownRef.value?.moveHighlight('up');
+      atDropdownRef.value?.moveHighlight('up');
       return;
     }
     if (
@@ -975,7 +1174,7 @@ function handleKeydown(event: KeyboardEvent) {
       !event.altKey
     ) {
       event.preventDefault();
-      fileDropdownRef.value?.selectHighlighted();
+      atDropdownRef.value?.selectHighlighted();
       return;
     }
     if (
@@ -986,7 +1185,7 @@ function handleKeydown(event: KeyboardEvent) {
       !event.altKey
     ) {
       event.preventDefault();
-      fileDropdownRef.value?.selectHighlighted();
+      atDropdownRef.value?.selectHighlighted();
       return;
     }
   }
@@ -1259,7 +1458,7 @@ function reset() {
   modelSearchQuery.value = '';
 }
 
-defineExpose({ focus, reset });
+defineExpose({ focus, reset, trackedParts, clearTrackedParts });
 
 const inputMessageStyle = computed(() => {
   if (!props.agentColor) return undefined;
@@ -1663,7 +1862,7 @@ const inputMessageStyle = computed(() => {
   line-height: 1.2;
 }
 
-.file-dropdown-wrapper {
+.at-dropdown-wrapper {
   position: absolute;
   top: 0;
   left: 0;
@@ -1672,11 +1871,11 @@ const inputMessageStyle = computed(() => {
   overflow: visible;
   pointer-events: none;
 }
-.file-dropdown-wrapper :deep(.ui-dropdown-menu) {
+.at-dropdown-wrapper :deep(.ui-dropdown-menu) {
   pointer-events: auto;
 }
 
-:deep(.file-popup) {
+:deep(.at-popup) {
   /* Open upward instead of downward */
   top: auto;
   bottom: anchor(top);
@@ -1685,9 +1884,37 @@ const inputMessageStyle = computed(() => {
   max-height: 300px;
 }
 
-:deep(.file-popup) .ui-dropdown-item[aria-selected='true'] {
+:deep(.at-popup) .ui-dropdown-item[aria-selected='true'] {
   background: rgba(59, 130, 246, 0.2);
   border: 1px solid rgba(59, 130, 246, 0.45);
+}
+
+.at-dropdown-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.at-agent-item {
+  align-items: center;
+}
+.at-agent-name {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.at-agent-description {
+  font-size: 10px;
+  color: #64748b;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .file-dropdown-item {

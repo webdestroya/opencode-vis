@@ -127,6 +127,8 @@
               :has-agent-options="hasAgentOptions"
               :agent-color="currentAgentColor"
               :resolve-agent-color="resolveAgentColorForName"
+              :mentionable-agents="mentionableAgents"
+              :directory="activeDirectory"
               :model-options="modelOptions"
               :thinking-options="thinkingOptions"
               :has-model-options="hasModelOptions"
@@ -292,6 +294,7 @@ import {
   onMounted,
   reactive,
   ref,
+  toRaw,
   watch,
   watchEffect,
 } from 'vue';
@@ -634,7 +637,12 @@ const topPanelRef = ref<{
   closeSessionDropdown: () => void;
   toggleSessionDropdown: () => void;
 } | null>(null);
-const inputPanelRef = ref<{ focus: () => void; reset: () => void } | null>(null);
+const inputPanelRef = ref<{
+  focus: () => void;
+  reset: () => void;
+  trackedParts: Array<Record<string, unknown>>;
+  clearTrackedParts: () => void;
+} | null>(null);
 const outputPanelContainerEl = computed(() => outputPanelRef.value?.panelEl ?? undefined);
 const outputPanelScrollMode = computed<ScrollMode>(() => 'follow');
 const {
@@ -2631,6 +2639,19 @@ async function fetchAgents() {
   }
 }
 
+// Agents available for @-mention in the autocomplete (non-primary, non-hidden).
+// These are the agents you can delegate to via @agentname in the input.
+const mentionableAgents = computed(() => {
+  return agents.value
+    .filter((a) => !a.hidden && a.mode !== 'primary')
+    .map((a) => ({
+      id: a.name,
+      label: a.name ? `${a.name.charAt(0).toUpperCase()}${a.name.slice(1)}` : a.name,
+      description: a.description,
+      color: a.color,
+    }));
+});
+
 async function fetchCommands(directory?: string) {
   if (commandsLoading.value) return;
   commandsLoading.value = true;
@@ -3638,6 +3659,7 @@ async function sendMessage() {
     while (recentUserInputs.length > 20) recentUserInputs.shift();
   }
   messageInput.value = '';
+  inputPanelRef.value?.clearTrackedParts();
   enableFollow();
   isSending.value = true;
   sendStatus.value = 'Sending...';
@@ -3664,6 +3686,42 @@ async function sendMessage() {
     if (!directory) return;
     const parts = [] as Array<Record<string, unknown>>;
     if (hasText) parts.push({ type: 'text', text });
+
+    // Add tracked parts from @-completions (files and agents)
+    const tracked = inputPanelRef.value?.trackedParts ?? [];
+    for (const tp of tracked) {
+      parts.push({ ...toRaw(tp) });
+    }
+
+    // Fallback: scan for @agent references typed manually (not via autocomplete).
+    // Build a set of agent names already tracked to avoid duplicates.
+    if (hasText) {
+      const trackedAgentNames = new Set<string>();
+      for (const tp of tracked) {
+        if ('type' in tp && (tp as Record<string, unknown>).type === 'agent') {
+          trackedAgentNames.add((tp as Record<string, unknown>).name as string);
+        }
+      }
+      const mentionableAgentNames = new Set(mentionableAgents.value.map((a) => a.id));
+      const atTokenRegex = /@(\S+)/g;
+      let atMatch;
+      while ((atMatch = atTokenRegex.exec(text)) !== null) {
+        const token = atMatch[1]!;
+        if (mentionableAgentNames.has(token) && !trackedAgentNames.has(token)) {
+          parts.push({
+            type: 'agent',
+            name: token,
+            source: {
+              start: atMatch.index,
+              end: atMatch.index + atMatch[0].length,
+              value: atMatch[0],
+            },
+          });
+          trackedAgentNames.add(token);
+        }
+      }
+    }
+
     if (hasAttachments) {
       parts.push(
         ...attachments.value.map((item) => ({
