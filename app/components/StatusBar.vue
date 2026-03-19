@@ -25,7 +25,7 @@ const props = defineProps<{
   sessionCost: number;
 }>();
 
-const formattedCost = computed(() => formatCost(props.sessionCost));
+const formattedCost = computed(() => formatCost(props.sessionCost).replace('$', '$ '));
 </script>
 
 <style scoped>
