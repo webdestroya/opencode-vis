@@ -208,6 +208,14 @@
                           </div>
                         </div>
                         <button
+                          type="button"
+                          class="tree-action-button session-rename"
+                          title="Rename session"
+                          @click.stop.prevent="emit('rename-session', { sessionId: session.id, currentTitle: session.title || session.slug || '' })"
+                        >
+                          <Icon icon="lucide:pencil" :width="14" :height="14" />
+                        </button>
+                        <button
                           v-if="!session.archivedAt"
                           type="button"
                           class="tree-action-button session-del"
@@ -245,6 +253,15 @@
           </template>
         </Dropdown>
 
+        <button
+          type="button"
+          class="control-button rename-session-button"
+          :disabled="!selectedSessionId"
+          title="Rename session"
+          @click="emitRenameCurrentSession"
+        >
+          <Icon icon="lucide:pencil" :width="14" :height="14" />
+        </button>
         <button
           type="button"
           class="control-button new-session-button"
@@ -378,6 +395,7 @@ const emit = defineEmits<{
   (event: 'delete-active-directory', value: string): void;
   (event: 'delete-session', value: string): void;
   (event: 'archive-session', value: string): void;
+  (event: 'rename-session', payload: { sessionId: string; currentTitle: string }): void;
   (event: 'open-directory'): void;
   (event: 'open-shell'): void;
   (event: 'edit-project', payload: { projectId: string; worktree: string }): void;
@@ -623,6 +641,14 @@ function handleSessionAction(sessionId: string, close?: () => void) {
     return;
   }
   emit('archive-session', sessionId);
+}
+
+function emitRenameCurrentSession() {
+  const sid = props.selectedSessionId;
+  if (!sid) return;
+  const display = selectedDisplay.value;
+  const currentTitle = display?.title || '';
+  emit('rename-session', { sessionId: sid, currentTitle });
 }
 
 function handleGlobalKeydown(event: KeyboardEvent) {
@@ -1034,6 +1060,24 @@ function handleOpenDirectory(close: () => void) {
   margin-left: auto;
 }
 
+.session-rename {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #94a3b8;
+}
+
+.session-rename:hover {
+  color: #e2e8f0;
+}
+
+.session-del {
+  flex: 0 0 auto;
+}
+
+.session-rename:hover {
+  color: #e2e8f0;
+}
+
 .tree-footer {
   flex: 0 0 auto;
   border-top: 1px solid #334155;
@@ -1080,6 +1124,20 @@ function handleOpenDirectory(close: () => void) {
   padding: 0;
   justify-content: center;
   color: #86efac;
+}
+
+.rename-session-button {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0;
+  justify-content: center;
+  color: #94a3b8;
+}
+
+.rename-session-button:hover {
+  background: #1d2a45;
+  color: #e2e8f0;
 }
 
 .new-session-button:hover,

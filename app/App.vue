@@ -18,6 +18,7 @@
           @delete-active-directory="deleteWorktree"
           @delete-session="deleteSession"
           @archive-session="archiveSession"
+          @rename-session="handleRenameSessionRequest"
           @select-session="handleTopPanelSessionSelect"
           @open-directory="openProjectPicker"
           @edit-project="handleEditProject"
@@ -279,6 +280,13 @@
       @select="handleProjectDirectorySelect"
     />
     <SettingsModal :open="isSettingsOpen" @close="isSettingsOpen = false" />
+    <RenameSessionDialog
+      :open="!!renamingSession"
+      :session-id="renamingSession?.sessionId ?? ''"
+      :current-title="renamingSession?.currentTitle ?? ''"
+      @close="renamingSession = null"
+      @save="handleRenameSession"
+    />
     <ProjectSettingsDialog
       :open="!!editingProject"
       :project-id="editingProject?.projectId ?? ''"
@@ -324,6 +332,7 @@ import TopPanel, {
   type TopPanelWorktree,
 } from './components/TopPanel.vue';
 import SettingsModal from './components/SettingsModal.vue';
+import RenameSessionDialog from './components/RenameSessionDialog.vue';
 import ProjectSettingsDialog from './components/ProjectSettingsDialog.vue';
 import ContentViewer from './components/viewers/ContentViewer.vue';
 import DiffViewer from './components/viewers/DiffViewer.vue';
@@ -976,6 +985,7 @@ const editingProjectMeta = computed(() => {
   return pid ? serverState.projects[pid] : undefined;
 });
 const isSettingsOpen = ref(false);
+const renamingSession = ref<{ sessionId: string; currentTitle: string } | null>(null);
 const selectedMode = ref('build');
 const selectedModel = ref('');
 const selectedThinking = ref<string | undefined>(undefined);
@@ -2405,6 +2415,27 @@ async function archiveSession(sessionId: string) {
     });
   } catch (error) {
     sessionError.value = `Session archive failed: ${toErrorMessage(error)}`;
+  }
+}
+
+function handleRenameSessionRequest(payload: { sessionId: string; currentTitle: string }) {
+  renamingSession.value = payload;
+}
+
+async function handleRenameSession(payload: { sessionId: string; title: string }) {
+  if (!ensureConnectionReady('Renaming session')) return;
+  sessionError.value = '';
+  try {
+    await openCodeApi.renameSession({
+      sessionId: payload.sessionId,
+      projectId: selectedProjectId.value,
+      title: payload.title,
+      directory: activeDirectory.value.trim() || undefined,
+    });
+  } catch (error) {
+    sessionError.value = `Session rename failed: ${toErrorMessage(error)}`;
+  } finally {
+    renamingSession.value = null;
   }
 }
 
