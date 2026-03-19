@@ -328,7 +328,23 @@ export function createPty(payload: {
   }) as Promise<unknown>;
 }
 
-export function updatePtySize(
+// --- MCP ---
+
+export function getMcpStatus(options?: RequestOptions) {
+  return getJson('/mcp', undefined, options) as Promise<Record<string, unknown>>;
+}
+
+export function connectMcpServer(name: string, options?: RequestOptions) {
+  return sendJson(`/mcp/${encodeURIComponent(name)}/connect`, 'POST', { request: options });
+}
+
+export function disconnectMcpServer(name: string, options?: RequestOptions) {
+  return sendJson(`/mcp/${encodeURIComponent(name)}/disconnect`, 'POST', { request: options });
+}
+
+export function authenticateMcpServer(name: string, options?: RequestOptions) {
+  return sendJson(`/mcp/${encodeURIComponent(name)}/auth/authenticate`, 'POST', { request: options });
+}export function updatePtySize(
   ptyId: string,
   payload: { directory?: string; rows: number; cols: number },
 ) {

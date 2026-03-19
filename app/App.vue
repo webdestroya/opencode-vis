@@ -43,6 +43,8 @@
             :collapsed="sidePanelCollapsed"
             :active-tab="sidePanelActiveTab"
             :todo-sessions="todoPanelSessions"
+            :mcp-servers="mcpServers"
+            :mcp-loading="mcpLoading"
             :tree-nodes="treeNodes"
             :expanded-tree-paths="expandedTreePaths"
             :selected-tree-path="selectedTreePath"
@@ -65,6 +67,9 @@
             "
             @open-file="openFileViewer"
             @reload="reloadTree().then(() => refreshGitStatus())"
+            @toggle-mcp-server="handleToggleMcpServer"
+            @auth-mcp-server="handleAuthMcpServer"
+            @refresh-mcp="fetchMcpStatus"
           />
           <div
             v-if="!sidePanelCollapsed"
@@ -1332,6 +1337,14 @@ const commandOptions = computed(() => {
       source: 'local',
     });
   }
+  const hasMcp = list.some((command) => command.name.toLowerCase() === 'mcp');
+  if (!hasMcp) {
+    list.push({
+      name: 'mcp',
+      description: 'Show MCP servers panel.',
+      source: 'local',
+    });
+  }
   list.sort((a, b) => a.name.localeCompare(b.name));
   return list;
 });
@@ -1632,12 +1645,14 @@ function persistSidePanelCollapsed(value: boolean) {
   storageSet(StorageKeys.state.sidePanelCollapsed, value ? '1' : '0');
 }
 
-function readSidePanelTab(): 'todo' | 'tree' {
+function readSidePanelTab(): 'todo' | 'mcp' | 'tree' {
   const raw = storageGet(StorageKeys.state.sidePanelTab);
-  return raw === 'todo' ? 'todo' : 'tree';
+  if (raw === 'todo') return 'todo';
+  if (raw === 'mcp') return 'mcp';
+  return 'tree';
 }
 
-function persistSidePanelTab(value: 'todo' | 'tree') {
+function persistSidePanelTab(value: 'todo' | 'mcp' | 'tree') {
   storageSet(StorageKeys.state.sidePanelTab, value);
 }
 
@@ -1651,7 +1666,7 @@ function toggleSidePanelCollapsed() {
   });
 }
 
-function setSidePanelTab(value: 'todo' | 'tree') {
+function setSidePanelTab(value: 'todo' | 'mcp' | 'tree') {
   if (sidePanelActiveTab.value === value) return;
   sidePanelActiveTab.value = value;
   persistSidePanelTab(value);
@@ -2668,6 +2683,44 @@ async function fetchCommands(directory?: string) {
   }
 }
 
+// --- MCP ---
+const mcpServers = ref<Record<string, { status: string; error?: string }>>({});
+const mcpLoading = ref(false);
+
+async function fetchMcpStatus() {
+  mcpLoading.value = true;
+  try {
+    const data = await opencodeApi.getMcpStatus();
+    mcpServers.value = (data ?? {}) as Record<string, { status: string; error?: string }>;
+  } catch {
+    mcpServers.value = {};
+  } finally {
+    mcpLoading.value = false;
+  }
+}
+
+async function handleToggleMcpServer(name: string) {
+  const current = mcpServers.value[name];
+  if (!current) return;
+  try {
+    if (current.status === 'connected') {
+      await opencodeApi.disconnectMcpServer(name);
+    } else {
+      await opencodeApi.connectMcpServer(name);
+    }
+  } finally {
+    await fetchMcpStatus();
+  }
+}
+
+async function handleAuthMcpServer(name: string) {
+  try {
+    await opencodeApi.authenticateMcpServer(name);
+  } finally {
+    await fetchMcpStatus();
+  }
+}
+
 function ensureBrowserNotificationPermission() {
   if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
   if (Notification.permission !== 'default') return;
@@ -3674,6 +3727,14 @@ async function sendMessage() {
     if (slash && slash.name.toLowerCase() === 'debug') {
       const debugResult = runDebugCommand(slash.arguments ?? '');
       sendStatus.value = debugResult.message;
+      clearComposerDraftForCurrentContext();
+      return;
+    }
+    if (slash && slash.name.toLowerCase() === 'mcp') {
+      sidePanelCollapsed.value = false;
+      setSidePanelTab('mcp');
+      void fetchMcpStatus();
+      sendStatus.value = 'Ready';
       clearComposerDraftForCurrentContext();
       return;
     }
@@ -5330,6 +5391,7 @@ async function startInitialization() {
     uiInitState.value = 'ready';
     await fetchProviders();
     await fetchAgents();
+    void fetchMcpStatus();
   } catch (error) {
     if (!initializationInFlight) return;
     ge.disconnect();
@@ -5516,6 +5578,11 @@ onMounted(() => {
   globalEventUnsubscribers.push(
     ge.on('file.watcher.updated', (packet) => {
       feed(packet);
+    }),
+  );
+  globalEventUnsubscribers.push(
+    ge.on('mcp.tools.changed', () => {
+      void fetchMcpStatus();
     }),
   );
   globalEventUnsubscribers.push(

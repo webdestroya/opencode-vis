@@ -33,6 +33,14 @@
         </button>
       </div>
       <TodoList v-if="activeTab === 'todo'" :sessions="todoSessions" />
+      <McpPanel
+        v-else-if="activeTab === 'mcp'"
+        :servers="mcpServers"
+        :loading="mcpLoading"
+        @toggle-server="(name) => emit('toggle-mcp-server', name)"
+        @auth-server="(name) => emit('auth-mcp-server', name)"
+        @refresh="emit('refresh-mcp')"
+      />
       <TreeView
         v-else
         :root-nodes="treeNodes"
@@ -62,6 +70,7 @@
 import { toRefs } from 'vue';
 import { Icon } from '@iconify/vue';
 import TodoList from './TodoList.vue';
+import McpPanel from './McpPanel.vue';
 import type { BranchEntry } from '../composables/useFileTree';
 import TreeView, {
   type GitBranchInfo,
@@ -87,8 +96,10 @@ type TodoPanelSession = {
 
 const props = defineProps<{
   collapsed: boolean;
-  activeTab: 'todo' | 'tree';
+  activeTab: 'todo' | 'mcp' | 'tree';
   todoSessions: TodoPanelSession[];
+  mcpServers: Record<string, { status: string; error?: string }>;
+  mcpLoading: boolean;
   treeNodes: TreeNode[];
   expandedTreePaths: string[];
   selectedTreePath?: string;
@@ -105,17 +116,21 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'toggle-collapse'): void;
-  (event: 'change-tab', value: 'todo' | 'tree'): void;
+  (event: 'change-tab', value: 'todo' | 'mcp' | 'tree'): void;
   (event: 'toggle-dir', path: string): void;
   (event: 'select-file', path: string): void;
   (event: 'open-diff', payload: { path: string; staged: boolean }): void;
   (event: 'open-diff-all', payload: { mode: 'staged' | 'changes' | 'all' }): void;
   (event: 'open-file', path: string): void;
   (event: 'reload'): void;
+  (event: 'toggle-mcp-server', name: string): void;
+  (event: 'auth-mcp-server', name: string): void;
+  (event: 'refresh-mcp'): void;
 }>();
 
 const tabs = [
   { id: 'todo' as const, label: 'TODO' },
+  { id: 'mcp' as const, label: 'MCP' },
   { id: 'tree' as const, label: 'TREE' },
 ];
 
