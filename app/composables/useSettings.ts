@@ -1,6 +1,12 @@
 import { ref, watch } from 'vue';
 import { StorageKeys, storageGet, storageKey, storageSet } from '../utils/storageKeys';
 
+function parseMaxThreads(raw: string | null): number {
+  if (raw === null) return 20;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 20;
+}
+
 const enterToSend = ref(storageGet(StorageKeys.settings.enterToSend) === 'true');
 const suppressAutoWindows = ref(storageGet(StorageKeys.settings.suppressAutoWindows) === 'true');
 const showDirectoriesInMention = ref(
@@ -11,6 +17,9 @@ const enableAltSessionSwitch = ref(
 );
 const enableAltProjectSwitch = ref(
   storageGet(StorageKeys.settings.enableAltProjectSwitch) === 'true',
+);
+const maxDisplayedThreads = ref(
+  parseMaxThreads(storageGet(StorageKeys.settings.maxDisplayedThreads)),
 );
 
 watch(enterToSend, (value) => {
@@ -33,6 +42,10 @@ watch(enableAltProjectSwitch, (value) => {
   storageSet(StorageKeys.settings.enableAltProjectSwitch, String(value));
 });
 
+watch(maxDisplayedThreads, (value) => {
+  storageSet(StorageKeys.settings.maxDisplayedThreads, String(value));
+});
+
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key === storageKey(StorageKeys.settings.enterToSend)) {
@@ -50,9 +63,19 @@ if (typeof window !== 'undefined') {
     if (event.key === storageKey(StorageKeys.settings.enableAltProjectSwitch)) {
       enableAltProjectSwitch.value = event.newValue === 'true';
     }
+    if (event.key === storageKey(StorageKeys.settings.maxDisplayedThreads)) {
+      maxDisplayedThreads.value = parseMaxThreads(event.newValue);
+    }
   });
 }
 
 export function useSettings() {
-  return { enterToSend, suppressAutoWindows, showDirectoriesInMention, enableAltSessionSwitch, enableAltProjectSwitch };
+  return {
+    enterToSend,
+    suppressAutoWindows,
+    showDirectoriesInMention,
+    enableAltSessionSwitch,
+    enableAltProjectSwitch,
+    maxDisplayedThreads,
+  };
 }

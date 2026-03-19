@@ -20,6 +20,15 @@
               <div class="app-loading-spinner" aria-hidden="true"></div>
             </div>
 
+            <div v-if="hasMoreThreads" class="show-more-bar">
+              <button class="show-more-btn" @click="showMoreThreads">
+                Show {{ Math.min(maxDisplayedThreads || 20, hiddenCount) }} more
+              </button>
+              <button class="show-more-btn" @click="showAllThreads">
+                Show all ({{ hiddenCount }} hidden)
+              </button>
+            </div>
+
             <template v-for="root in visibleRoots" :key="root.id">
               <ThreadBlock
                 v-show="!initialRenderTrackingActive && shouldRenderRoot(root)"
@@ -78,6 +87,7 @@ import ThreadBlock from './ThreadBlock.vue';
 import { useFileTree } from '../composables/useFileTree';
 import { useInitialRenderTracking } from '../composables/useInitialRenderTracking';
 import { useMessages } from '../composables/useMessages';
+import { useSettings } from '../composables/useSettings';
 import { useAssistantPreRenderer } from '../composables/useAssistantPreRenderer';
 import { useThinkingAnimation } from '../composables/useThinkingAnimation';
 import type {
@@ -134,7 +144,32 @@ const emit = defineEmits<{
   (event: 'initial-render-complete'): void;
 }>();
 
-const visibleRoots = computed(() => msg.roots.value);
+const { maxDisplayedThreads } = useSettings();
+const displayLimit = ref(maxDisplayedThreads.value || Infinity);
+
+// Reset display limit when the setting changes
+watch(maxDisplayedThreads, (val) => {
+  displayLimit.value = val || Infinity;
+});
+
+const visibleRoots = computed(() => {
+  const all = msg.roots.value;
+  if (displayLimit.value >= all.length) return all;
+  return all.slice(all.length - displayLimit.value);
+});
+
+const hasMoreThreads = computed(() => msg.roots.value.length > displayLimit.value);
+
+const hiddenCount = computed(() => Math.max(0, msg.roots.value.length - displayLimit.value));
+
+function showMoreThreads() {
+  const batchSize = maxDisplayedThreads.value || 20;
+  displayLimit.value = Math.min(displayLimit.value + batchSize, msg.roots.value.length);
+}
+
+function showAllThreads() {
+  displayLimit.value = Infinity;
+}
 
 const revertedPreviewRootId = computed(() => {
   const revert = props.sessionRevert;
@@ -462,5 +497,28 @@ defineExpose({ panelEl });
   to {
     transform: rotate(360deg);
   }
+}
+
+.show-more-bar {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.show-more-btn {
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.7);
+  color: #94a3b8;
+  font-size: 11px;
+  padding: 4px 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.show-more-btn:hover {
+  background: rgba(30, 41, 59, 0.6);
+  color: #e2e8f0;
 }
 </style>

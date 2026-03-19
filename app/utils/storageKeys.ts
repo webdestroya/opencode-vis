@@ -7,6 +7,7 @@ export const StorageKeys = {
     showDirectoriesInMention: 'settings.showDirectoriesInMention.v1',
     enableAltSessionSwitch: 'settings.enableAltSessionSwitch.v1',
     enableAltProjectSwitch: 'settings.enableAltProjectSwitch.v1',
+    maxDisplayedThreads: 'settings.maxDisplayedThreads.v1',
   },
   state: {
     sidePanelCollapsed: 'state.sidePanelCollapsed.v1',

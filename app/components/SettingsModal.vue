@@ -62,6 +62,21 @@
             <span class="toggle-track" />
           </label>
         </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Maximum displayed threads</div>
+            <div class="setting-description">
+              Limit conversation threads shown. Set to 0 for no limit.
+            </div>
+          </div>
+          <input
+            v-model.number="maxDisplayedThreads"
+            type="number"
+            class="setting-number-input"
+            min="0"
+            step="1"
+          />
+        </div>
       </div>
     </div>
   </dialog>
@@ -81,7 +96,7 @@ defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
-const { enterToSend, showDirectoriesInMention, enableAltSessionSwitch, enableAltProjectSwitch } = useSettings();
+const { enterToSend, showDirectoriesInMention, enableAltSessionSwitch, enableAltProjectSwitch, maxDisplayedThreads } = useSettings();
 
 watch(
   () => props.open,
@@ -247,5 +262,24 @@ watch(
 .toggle-input:checked + .toggle-track::after {
   transform: translateX(16px);
   background: #fff;
+}
+
+.setting-number-input {
+  width: 60px;
+  padding: 4px 8px;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.6);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-family: inherit;
+  text-align: center;
+  flex-shrink: 0;
+  -moz-appearance: textfield;
+}
+
+.setting-number-input::-webkit-inner-spin-button,
+.setting-number-input::-webkit-outer-spin-button {
+  opacity: 1;
 }
 </style>
