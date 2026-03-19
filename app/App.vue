@@ -2647,7 +2647,7 @@ const mentionableAgents = computed(() => {
     .filter((a) => !a.hidden && a.mode !== 'primary')
     .map((a) => ({
       id: a.name,
-      label: a.name ? `${a.name.charAt(0).toUpperCase()}${a.name.slice(1)}` : a.name,
+      label: a.name, // ? `${a.name.charAt(0).toUpperCase()}${a.name.slice(1)}` : a.name,
       description: a.description,
       color: a.color,
     }));
