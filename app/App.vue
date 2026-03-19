@@ -158,6 +158,7 @@
               @add-attachments="handleAddAttachments"
               @remove-attachment="removeAttachment"
               @open-image="handleOpenImage"
+              @instant-command="handleInstantCommand"
             />
           </footer>
         </div>
@@ -2718,6 +2719,14 @@ async function handleAuthMcpServer(name: string) {
     await opencodeApi.authenticateMcpServer(name);
   } finally {
     await fetchMcpStatus();
+  }
+}
+
+function handleInstantCommand(name: string) {
+  if (name === 'mcp') {
+    sidePanelCollapsed.value = false;
+    setSidePanelTab('mcp');
+    void fetchMcpStatus();
   }
 }
 

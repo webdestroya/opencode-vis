@@ -482,6 +482,7 @@ const emit = defineEmits<{
   (event: 'add-attachments', files: File[]): void;
   (event: 'remove-attachment', id: string): void;
   (event: 'open-image', payload: { url: string; filename: string }): void;
+  (event: 'instant-command', name: string): void;
 }>();
 
 const messageValue = computed({
@@ -706,7 +707,13 @@ watch(
 );
 
 function handleCommandSelect(name: unknown) {
-  if (typeof name === 'string') applyCommandSelection(name);
+  if (typeof name !== 'string') return;
+  if (name === 'mcp') {
+    messageValue.value = '';
+    emit('instant-command', name);
+    return;
+  }
+  applyCommandSelection(name);
 }
 
 function applyCommandSelection(name: string) {
