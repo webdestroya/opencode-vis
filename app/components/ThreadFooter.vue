@@ -34,6 +34,10 @@
           }}</span
         >
       </span>
+      <span v-if="cost > 0" class="ib-meta-item ib-meta-cost" title="Cost">
+        <Icon icon="lucide:dollar-sign" :width="10" :height="10" />
+        {{ formatCost(cost).replace('$', '') }}
+      </span>
     </span>
     <span class="ib-footer-actions">
       <button
@@ -59,13 +63,14 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
 import type { MessageTokens } from '../types/message';
-import { contextSeverityClass, formatTokenCount } from '../utils/formatters';
+import { contextSeverityClass, formatTokenCount, formatCost } from '../utils/formatters';
 
 defineProps<{
   timestamp: string;
   elapsed: string;
   contextPercent: number | null;
   tokens: MessageTokens | null;
+  cost: number;
   hasDiffs: boolean;
   canRevert: boolean;
 }>();
@@ -113,6 +118,10 @@ defineEmits<{
   display: inline-flex;
   align-items: center;
   gap: 1px;
+}
+
+.ib-meta-cost {
+  color: rgba(74, 222, 128, 0.7);
 }
 
 .ib-ctx-low {

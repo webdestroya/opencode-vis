@@ -86,6 +86,7 @@
                     :is-following="isFollowing"
                     :status-text="statusText"
                     :is-status-error="isStatusError"
+                    :session-cost="sessionTotalCost"
                     :is-thinking="isThinking"
                     :is-retry-status="!!retryStatus"
                     :busy-descendant-count="busyDescendantSessionIds.length"
@@ -368,7 +369,7 @@ import {
 } from './utils/storageKeys';
 
 const credentials = useCredentials();
-const { suppressAutoWindows } = useSettings();
+const { suppressAutoWindows, enableAltSessionSwitch, enableAltProjectSwitch } = useSettings();
 const FOLLOW_THRESHOLD_PX = 24;
 const FILE_VIEWER_WINDOW_WIDTH = 840;
 const FILE_VIEWER_WINDOW_HEIGHT = 520;
@@ -3865,29 +3866,31 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     return;
   }
 
-  // // Alt-Left/Right: switch session within the same project
-  // if (
-  //   event.altKey &&
-  //   !event.ctrlKey &&
-  //   !event.metaKey &&
-  //   (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-  // ) {
-  //   event.preventDefault();
-  //   switchSessionByDirection(event.key === 'ArrowLeft' ? 1 : -1);
-  //   return;
-  // }
+  // Alt-Left/Right: switch session within the same project
+  if (
+    enableAltSessionSwitch.value &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+  ) {
+    event.preventDefault();
+    switchSessionByDirection(event.key === 'ArrowLeft' ? 1 : -1);
+    return;
+  }
 
-  // // Alt-Up/Down: switch to a different project
-  // if (
-  //   event.altKey &&
-  //   !event.ctrlKey &&
-  //   !event.metaKey &&
-  //   (event.key === 'ArrowUp' || event.key === 'ArrowDown')
-  // ) {
-  //   event.preventDefault();
-  //   switchProjectByDirection(event.key === 'ArrowUp' ? -1 : 1);
-  //   return;
-  // }
+  // Alt-Up/Down: switch to a different project
+  if (
+    enableAltProjectSwitch.value &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+  ) {
+    event.preventDefault();
+    switchProjectByDirection(event.key === 'ArrowUp' ? -1 : 1);
+    return;
+  }
 
   if (event.key !== 'Escape') return;
 
@@ -4199,6 +4202,7 @@ const sessionScope = ge.session(selectedSessionId, sessionParentRecord);
 const mainSessionScope = ge.mainSession(selectedSessionId);
 const msg = useMessages();
 msg.bindScope(mainSessionScope);
+const sessionTotalCost = computed(() => msg.getSessionTotalCost());
 reasoning.bindScope(sessionScope);
 subagentWindows.bindScope(sessionScope);
 

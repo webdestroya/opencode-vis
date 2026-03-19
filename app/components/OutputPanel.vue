@@ -63,6 +63,7 @@
         :status-text="statusText"
         :is-status-error="isStatusError"
         :is-retry-status="!!isRetryStatus"
+        :session-cost="props.sessionCost"
       />
     </div>
   </div>
@@ -93,6 +94,7 @@ const props = defineProps<{
   isFollowing: boolean;
   statusText: string;
   isStatusError: boolean;
+  sessionCost: number;
   isThinking: boolean;
   isRetryStatus?: boolean;
   busyDescendantCount?: number;

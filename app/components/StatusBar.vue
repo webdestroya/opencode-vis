@@ -7,18 +7,25 @@
       class="statusbar-section statusbar-right"
       :class="{ 'is-error': isStatusError, 'is-retry': isRetryStatus }"
     >
+      <span v-if="sessionCost > 0" class="statusbar-cost">{{ formattedCost }}</span>
       {{ statusText }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue';
+import { formatCost } from '../utils/formatters';
+
+const props = defineProps<{
   thinkingDisplayText: string;
   statusText: string;
   isStatusError: boolean;
   isRetryStatus: boolean;
+  sessionCost: number;
 }>();
+
+const formattedCost = computed(() => formatCost(props.sessionCost));
 </script>
 
 <style scoped>
@@ -57,5 +64,10 @@ defineProps<{
 .statusbar-right.is-error,
 .statusbar-right.is-retry {
   color: #fecaca;
+}
+
+.statusbar-cost {
+  color: rgba(74, 222, 128, 0.7);
+  margin-right: 6px;
 }
 </style>

@@ -38,6 +38,30 @@
             <span class="toggle-track" />
           </label>
         </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Alt+Left/Right to switch sessions</div>
+            <div class="setting-description">
+              Use Alt+Left/Right keys to switch between sessions in the same project.
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input v-model="enableAltSessionSwitch" type="checkbox" class="toggle-input" />
+            <span class="toggle-track" />
+          </label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Alt+Up/Down to switch projects</div>
+            <div class="setting-description">
+              Use Alt+Arrow keys to switch between different projects.
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input v-model="enableAltProjectSwitch" type="checkbox" class="toggle-input" />
+            <span class="toggle-track" />
+          </label>
+        </div>
       </div>
     </div>
   </dialog>
@@ -57,7 +81,7 @@ defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
-const { enterToSend, showDirectoriesInMention } = useSettings();
+const { enterToSend, showDirectoriesInMention, enableAltSessionSwitch, enableAltProjectSwitch } = useSettings();
 
 watch(
   () => props.open,

@@ -103,6 +103,7 @@
       :elapsed="formatThreadElapsed(root)"
       :context-percent="getThreadContextPercent(root)"
       :tokens="getThreadTokens(root)"
+      :cost="getThreadCost(root)"
       :has-diffs="hasThreadDiffs(root)"
       :can-revert="canRevertThread(root)"
       @show-diff="showThreadDiff(root)"
@@ -468,6 +469,17 @@ function getThreadTokens(root: MessageInfo): MessageTokens | null {
     total: totalAcc || undefined,
     cache: { read: cacheRead, write: cacheWrite },
   };
+}
+
+function getThreadCost(root: MessageInfo): number {
+  const thread = getThread(root.id);
+  let total = 0;
+  for (const m of thread) {
+    if (m.role !== 'assistant') continue;
+    const usage = getMessageUsage(m);
+    if (usage?.cost) total += usage.cost;
+  }
+  return total;
 }
 
 function getThreadContextPercent(root: MessageInfo): number | null {

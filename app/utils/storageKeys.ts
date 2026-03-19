@@ -5,6 +5,8 @@ export const StorageKeys = {
     enterToSend: 'settings.enterToSend.v1',
     suppressAutoWindows: 'settings.suppressAutoWindows.v1',
     showDirectoriesInMention: 'settings.showDirectoriesInMention.v1',
+    enableAltSessionSwitch: 'settings.enableAltSessionSwitch.v1',
+    enableAltProjectSwitch: 'settings.enableAltProjectSwitch.v1',
   },
   state: {
     sidePanelCollapsed: 'state.sidePanelCollapsed.v1',

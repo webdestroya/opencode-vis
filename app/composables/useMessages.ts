@@ -305,6 +305,16 @@ function getUsage(id: string): MessageUsage | undefined {
   return normalizeUsage(get(id));
 }
 
+function getSessionTotalCost(): number {
+  let total = 0;
+  for (const messageRef of messages.value.values()) {
+    const info = messageRef.value.info;
+    const usage = normalizeUsage(info);
+    if (usage?.cost) total += usage.cost;
+  }
+  return total;
+}
+
 function getStatus(id: string): MessageStatus {
   return resolveStatus(get(id));
 }
@@ -448,6 +458,7 @@ export function useMessages() {
     getTextContent,
     getImageAttachments,
     getUsage,
+    getSessionTotalCost,
     getStatus,
     getError,
     getDiffs,
