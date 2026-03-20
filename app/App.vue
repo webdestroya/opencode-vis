@@ -23,6 +23,7 @@
           @open-directory="openProjectPicker"
           @edit-project="handleEditProject"
           @open-settings="isSettingsOpen = true"
+          @open-shortcuts="isShortcutsOpen = true"
           @logout="handleLogout"
           @dropdown-closed="focusInput"
         />
@@ -280,6 +281,7 @@
       @select="handleProjectDirectorySelect"
     />
     <SettingsModal :open="isSettingsOpen" @close="isSettingsOpen = false" />
+    <ShortcutsModal :open="isShortcutsOpen" @close="isShortcutsOpen = false" />
     <RenameSessionDialog
       :open="!!renamingSession"
       :session-id="renamingSession?.sessionId ?? ''"
@@ -332,6 +334,7 @@ import TopPanel, {
   type TopPanelWorktree,
 } from './components/TopPanel.vue';
 import SettingsModal from './components/SettingsModal.vue';
+import ShortcutsModal from './components/ShortcutsModal.vue';
 import RenameSessionDialog from './components/RenameSessionDialog.vue';
 import ProjectSettingsDialog from './components/ProjectSettingsDialog.vue';
 import ContentViewer from './components/viewers/ContentViewer.vue';
@@ -985,6 +988,7 @@ const editingProjectMeta = computed(() => {
   return pid ? serverState.projects[pid] : undefined;
 });
 const isSettingsOpen = ref(false);
+const isShortcutsOpen = ref(false);
 const renamingSession = ref<{ sessionId: string; currentTitle: string } | null>(null);
 const selectedMode = ref('build');
 const selectedModel = ref('');

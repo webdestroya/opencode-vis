@@ -312,6 +312,12 @@
               Settings
             </span>
           </DropdownItem>
+          <DropdownItem value="shortcuts">
+            <span class="menu-item-content">
+              <Icon icon="lucide:keyboard" :width="14" :height="14" />
+              Shortcuts
+            </span>
+          </DropdownItem>
           <DropdownItem value="logout">
             <span class="menu-item-content">
               <Icon icon="lucide:log-out" :width="14" :height="14" />
@@ -400,6 +406,7 @@ const emit = defineEmits<{
   (event: 'open-shell'): void;
   (event: 'edit-project', payload: { projectId: string; worktree: string }): void;
   (event: 'open-settings'): void;
+  (event: 'open-shortcuts'): void;
   (event: 'logout'): void;
   (event: 'dropdown-closed'): void;
 }>();
@@ -430,6 +437,7 @@ defineExpose({ openSessionDropdown, closeSessionDropdown, toggleSessionDropdown 
 
 function onMenuSelect(value: unknown) {
   if (value === 'settings') emit('open-settings');
+  else if (value === 'shortcuts') emit('open-shortcuts');
   else if (value === 'logout') emit('logout');
 }
 
