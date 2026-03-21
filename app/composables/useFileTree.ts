@@ -1059,6 +1059,10 @@ function feed(packet: FileWatcherUpdatedPacket) {
       for (const p of paths) {
         void loadSingleDirectory(p);
       }
+      // Refresh the flat file list so the @ autocompleter picks up new/deleted files
+      if (fileTreeStrategy.value === 'git') {
+        void refreshGitFileSnapshot();
+      }
     }
     if (needsGitStatus) {
       scheduleGitStatusReload();
