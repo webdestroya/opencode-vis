@@ -344,7 +344,9 @@ export function disconnectMcpServer(name: string, options?: RequestOptions) {
 
 export function authenticateMcpServer(name: string, options?: RequestOptions) {
   return sendJson(`/mcp/${encodeURIComponent(name)}/auth/authenticate`, 'POST', { request: options });
-}export function updatePtySize(
+}
+
+export function updatePtySize(
   ptyId: string,
   payload: { directory?: string; rows: number; cols: number },
 ) {

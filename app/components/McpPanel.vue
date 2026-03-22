@@ -8,26 +8,30 @@
     <div v-if="loading" class="mcp-placeholder">Loading MCP servers...</div>
     <div v-else-if="entries.length === 0" class="mcp-placeholder">No MCP servers configured</div>
     <div v-else class="mcp-list">
-      <div
-        v-for="entry in entries"
-        :key="entry.name"
-        class="mcp-entry"
-        @click="$emit('toggle-server', entry.name)"
-      >
+      <div v-for="entry in entries" :key="entry.name" class="mcp-entry">
         <span class="mcp-dot" :style="{ background: dotColor(entry.status) }" />
         <div class="mcp-info">
           <span class="mcp-name">{{ entry.name }}</span>
-          <span class="mcp-status-text" :class="statusClass(entry.status)">{{
-            statusLabel(entry)
-          }}</span>
+          <span class="mcp-status-text" :class="statusClass(entry.status)">
+            {{ statusLabel(entry) }}
+          </span>
         </div>
         <button
           v-if="entry.status === 'needs_auth'"
           class="mcp-auth-btn"
-          @click.stop="$emit('auth-server', entry.name)"
+          @click="$emit('auth-server', entry.name)"
         >
           Auth
         </button>
+        <label class="mcp-toggle" @click.stop>
+          <input
+            type="checkbox"
+            class="mcp-toggle-input"
+            :checked="entry.status === 'connected'"
+            @change="$emit('toggle-server', entry.name)"
+          />
+          <span class="mcp-toggle-track" />
+        </label>
       </div>
     </div>
   </div>
@@ -163,12 +167,6 @@ function statusClass(status: string): string {
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.mcp-entry:hover {
-  background: rgba(30, 41, 59, 0.5);
 }
 
 .mcp-dot {
@@ -234,5 +232,53 @@ function statusClass(status: string): string {
 
 .mcp-auth-btn:hover {
   background: rgba(120, 83, 9, 0.5);
+}
+
+.mcp-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  margin-left: auto;
+}
+
+.mcp-toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.mcp-toggle-track {
+  width: 28px;
+  height: 16px;
+  background: #334155;
+  border-radius: 8px;
+  position: relative;
+  transition: background 0.2s;
+}
+
+.mcp-toggle-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: #94a3b8;
+  border-radius: 50%;
+  transition:
+    transform 0.2s,
+    background 0.2s;
+}
+
+.mcp-toggle-input:checked + .mcp-toggle-track {
+  background: #166534;
+}
+
+.mcp-toggle-input:checked + .mcp-toggle-track::after {
+  transform: translateX(12px);
+  background: #4ade80;
 }
 </style>
