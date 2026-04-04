@@ -1,3 +1,4 @@
+import './utils/icons';
 import { createApp } from 'vue';
 import '@xterm/xterm/css/xterm.css';
 import './styles/tailwind.css';
