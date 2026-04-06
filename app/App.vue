@@ -282,6 +282,12 @@
     />
     <SettingsModal :open="isSettingsOpen" @close="isSettingsOpen = false" />
     <ShortcutsModal :open="isShortcutsOpen" @close="isShortcutsOpen = false" />
+    <CommandPalette
+      :open="isCommandPaletteOpen"
+      :actions="commandPaletteActions"
+      @close="isCommandPaletteOpen = false"
+      @execute="handleCommandPaletteExecute"
+    />
     <RenameSessionDialog
       :open="!!renamingSession"
       :session-id="renamingSession?.sessionId ?? ''"
@@ -335,6 +341,7 @@ import TopPanel, {
 } from './components/TopPanel.vue';
 import SettingsModal from './components/SettingsModal.vue';
 import ShortcutsModal from './components/ShortcutsModal.vue';
+import CommandPalette from './components/CommandPalette.vue';
 import RenameSessionDialog from './components/RenameSessionDialog.vue';
 import ProjectSettingsDialog from './components/ProjectSettingsDialog.vue';
 import ContentViewer from './components/viewers/ContentViewer.vue';
@@ -989,6 +996,8 @@ const editingProjectMeta = computed(() => {
 });
 const isSettingsOpen = ref(false);
 const isShortcutsOpen = ref(false);
+const isCommandPaletteOpen = ref(false);
+const modKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Cmd' : 'Ctrl';
 const renamingSession = ref<{ sessionId: string; currentTitle: string } | null>(null);
 const selectedMode = ref('build');
 const selectedModel = ref('');
@@ -2765,6 +2774,107 @@ function handleInstantCommand(name: string) {
   }
 }
 
+// --- Command Palette ---
+const commandPaletteActions = computed(() => [
+  { id: 'new-session', label: 'New Session', icon: 'lucide:message-circle-plus', shortcut: `${modKey}+;` },
+  { id: 'open-shell', label: 'Open Shell', icon: 'lucide:terminal', shortcut: 'Alt+O', disabled: !activeDirectory.value },
+  { id: 'abort', label: 'Abort Session', icon: 'ph:stop-fill', shortcut: 'Esc Esc', disabled: !canAbort.value },
+  { id: 'session-dropdown', label: 'Open Session Dropdown', icon: 'lucide:chevron-down', shortcut: `${modKey}+G` },
+  { id: 'notification', label: 'Jump to Notification', icon: 'lucide:bell', shortcut: `${modKey}+G G`, disabled: notificationSessions.value.length === 0 },
+  { id: 'project-picker', label: 'Open Project Picker', icon: 'lucide:folder-open' },
+  { id: 'rename-session', label: 'Rename Session', icon: 'lucide:pencil', disabled: !selectedSessionId.value },
+  { id: 'settings', label: 'Settings', icon: 'lucide:settings' },
+  { id: 'shortcuts', label: 'Shortcuts', icon: 'lucide:keyboard' },
+  { id: 'toggle-sidebar', label: 'Toggle Sidebar', icon: 'lucide:chevron-left' },
+  { id: 'show-todo', label: 'Show TODO Panel', icon: 'lucide:check' },
+  { id: 'show-mcp', label: 'Show MCP Panel', icon: 'lucide:globe' },
+  { id: 'show-tree', label: 'Show File Tree', icon: 'lucide:folder' },
+  { id: 'reload-tree', label: 'Reload File Tree', icon: 'lucide:refresh-cw' },
+  { id: 'refresh-mcp', label: 'Refresh MCP Status', icon: 'lucide:refresh-cw' },
+  { id: 'toggle-auto-windows', label: 'Toggle Auto Windows', icon: 'lucide:eye' },
+  { id: 'scroll-bottom', label: 'Scroll to Bottom', icon: 'lucide:arrow-down' },
+  { id: 'debug-session', label: 'Debug: Session Graph', icon: 'lucide:git-merge' },
+  { id: 'debug-notification', label: 'Debug: Notifications', icon: 'lucide:bell-ring' },
+  { id: 'logout', label: 'Logout', icon: 'lucide:log-out' },
+]);
+
+function handleCommandPaletteExecute(actionId: string) {
+  isCommandPaletteOpen.value = false;
+  switch (actionId) {
+    case 'new-session':
+      createNewSession();
+      break;
+    case 'open-shell':
+      openShellFromInput('');
+      break;
+    case 'abort':
+      abortSession();
+      break;
+    case 'session-dropdown':
+      topPanelRef.value?.toggleSessionDropdown();
+      break;
+    case 'notification':
+      handleNotificationSessionSelect();
+      break;
+    case 'project-picker':
+      openProjectPicker();
+      break;
+    case 'rename-session': {
+      const sid = selectedSessionId.value;
+      if (!sid) break;
+      const session = sessions.value.find((s) => s.id === sid);
+      handleRenameSessionRequest({
+        sessionId: sid,
+        currentTitle: session?.title || session?.slug || '',
+      });
+      break;
+    }
+    case 'settings':
+      isSettingsOpen.value = true;
+      break;
+    case 'shortcuts':
+      isShortcutsOpen.value = true;
+      break;
+    case 'toggle-sidebar':
+      toggleSidePanelCollapsed();
+      break;
+    case 'show-todo':
+      sidePanelCollapsed.value = false;
+      setSidePanelTab('todo');
+      break;
+    case 'show-mcp':
+      sidePanelCollapsed.value = false;
+      setSidePanelTab('mcp');
+      void fetchMcpStatus();
+      break;
+    case 'show-tree':
+      sidePanelCollapsed.value = false;
+      setSidePanelTab('tree');
+      break;
+    case 'reload-tree':
+      void reloadTree().then(() => refreshGitStatus());
+      break;
+    case 'refresh-mcp':
+      void fetchMcpStatus();
+      break;
+    case 'toggle-auto-windows':
+      suppressAutoWindows.value = !suppressAutoWindows.value;
+      break;
+    case 'scroll-bottom':
+      scrollOutputPanelToBottom(true);
+      break;
+    case 'debug-session':
+      openDebugSessionViewer();
+      break;
+    case 'debug-notification':
+      openDebugNotificationViewer();
+      break;
+    case 'logout':
+      handleLogout();
+      break;
+  }
+}
+
 function ensureBrowserNotificationPermission() {
   if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
   if (Notification.permission !== 'default') return;
@@ -3910,6 +4020,18 @@ const DOUBLE_ESC_THRESHOLD = 500;
 const DOUBLE_CTRL_G_THRESHOLD = 500;
 
 function handleGlobalKeydown(event: KeyboardEvent) {
+  // Cmd/Ctrl+K: toggle command palette
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'k'
+  ) {
+    event.preventDefault();
+    isCommandPaletteOpen.value = !isCommandPaletteOpen.value;
+    return;
+  }
+
   // Ctrl-A: select all content in focused div (floating window body)
   if (
     event.ctrlKey &&

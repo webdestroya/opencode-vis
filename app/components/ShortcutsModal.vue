@@ -16,15 +16,19 @@
         <div class="shortcut-group">
           <h3 class="shortcut-group-title">Global</h3>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>;</kbd></span>
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>K</kbd></span>
+            <span class="shortcut-desc">Command palette</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>;</kbd></span>
             <span class="shortcut-desc">New session</span>
           </div>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>G</kbd></span>
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>G</kbd></span>
             <span class="shortcut-desc">Open session dropdown</span>
           </div>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>G</kbd> <kbd>G</kbd></span>
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>G</kbd> <kbd>G</kbd></span>
             <span class="shortcut-desc">Jump to notification</span>
           </div>
           <div class="shortcut-row">
@@ -56,7 +60,7 @@
         <div class="shortcut-group">
           <h3 class="shortcut-group-title">Input</h3>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>Enter</kbd></span>
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>Enter</kbd></span>
             <span class="shortcut-desc">Send message</span>
           </div>
           <div class="shortcut-row">
@@ -68,11 +72,11 @@
             <span class="shortcut-desc">Cycle agent</span>
           </div>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>.</kbd> / <kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>,</kbd></span>
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>.</kbd> / <kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>,</kbd></span>
             <span class="shortcut-desc">Cycle thinking variant</span>
           </div>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>M</kbd></span>
+            <span class="shortcut-keys"><kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>M</kbd></span>
             <span class="shortcut-desc">Open model picker</span>
           </div>
           <div class="shortcut-row">
@@ -88,7 +92,7 @@
         <div class="shortcut-group">
           <h3 class="shortcut-group-title">Windows</h3>
           <div class="shortcut-row">
-            <span class="shortcut-keys"><kbd>/</kbd> or <kbd>Ctrl</kbd><span class="key-sep">+</span><kbd>F</kbd></span>
+            <span class="shortcut-keys"><kbd>/</kbd> or <kbd>{{ modKey }}</kbd><span class="key-sep">+</span><kbd>F</kbd></span>
             <span class="shortcut-desc">Open search</span>
           </div>
           <div class="shortcut-row">
@@ -118,6 +122,7 @@ defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
+const modKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Cmd' : 'Ctrl';
 
 watch(
   () => props.open,
